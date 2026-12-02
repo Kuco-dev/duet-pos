@@ -12,6 +12,55 @@
 
 > 자세한 사용 방법은 **[한국어 사용자 매뉴얼](docs/MANUAL.ko.md)** 을 참고하세요. 이 문서에는 핵심 내용만 요약합니다.
 
+## 스크린샷
+
+### 구매자 디스플레이 (태블릿)
+
+<table>
+  <tr>
+    <th>계좌이체</th>
+    <th>현금</th>
+    <th>판매 완료</th>
+  </tr>
+  <tr>
+    <td><img src="screenshots/e2e/display-transfer-both-landscape.png" width="260" alt="계좌이체 화면: 결제 금액, 계좌정보, 토스·카카오페이 송금 QR"></td>
+    <td><img src="screenshots/e2e/display-cash-landscape.png" width="260" alt="현금 결제 화면: 구매 내역, 받은 금액, 거스름돈"></td>
+    <td><img src="screenshots/e2e/display-thanks-landscape.png" width="260" alt="판매 완료 후 감사 화면"></td>
+  </tr>
+</table>
+
+### 판매자 POS (노트북)
+
+<table>
+  <tr>
+    <th>판매</th>
+    <th>주문 상세</th>
+    <th>통계</th>
+  </tr>
+  <tr>
+    <td><img src="screenshots/e2e/pos-transfer-laptop.png" width="260" alt="판매 화면: 상품 목록과 장바구니, 계좌이체 선택 시 토스·카카오페이 QR 미리보기"></td>
+    <td><img src="screenshots/e2e/order-detail-laptop.png" width="260" alt="주문 상세: 판매 수정, 결제수단 정정, 환불, 취소"></td>
+    <td><img src="screenshots/e2e/stats-dark-laptop.png" width="260" alt="통계 화면(다크 테마): 순매출, 시간대별 매출, 상품별 매출"></td>
+  </tr>
+</table>
+
+### 스마트폰 · 태블릿 세로
+
+<table>
+  <tr>
+    <th>스마트폰 판매</th>
+    <th>스마트폰 장바구니</th>
+    <th>태블릿 세로 계좌이체</th>
+  </tr>
+  <tr>
+    <td><img src="screenshots/e2e/pos-phone.png" height="480" alt="스마트폰 판매 화면"></td>
+    <td><img src="screenshots/e2e/pos-phone-cart-sheet.png" height="480" alt="스마트폰 장바구니와 결제수단 선택"></td>
+    <td><img src="screenshots/e2e/display-transfer-both-portrait.png" height="480" alt="세로로 둔 태블릿의 계좌이체 화면"></td>
+  </tr>
+</table>
+
+화면의 상품, 계좌번호(`0000123456789`), QR은 자동 테스트가 만든 예시 데이터입니다. 스크린샷은 `npm run test:e2e`를 실행하면 `screenshots/e2e/`에 다시 만들어집니다.
+
 ## 빠른 시작
 
 | 단계 | 방법 | 매뉴얼 |
