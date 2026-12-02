@@ -31,7 +31,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext) 
       csrfToken: s?.csrfToken ?? null,
       sessionId: s?.id ?? null,
       deviceLabel: s?.deviceLabel ?? null,
-      autoLockMinutes: ctx.settings.get("security").autoLockMinutes,
+      // Shown only to a logged-in device: a stranger has no use for how long an unattended screen stays open.
+      autoLockMinutes: s ? ctx.settings.get("security").autoLockMinutes : 0,
       retryAfter: auth.limiter.retryAfter(attemptClient(req)),
     };
   };
@@ -58,7 +59,10 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext) 
 
   app.post<{ Body: { pin: string; deviceId?: string } }>("/api/auth/login", async (req, reply) => {
     await auth.checkPin(req.body?.pin, attemptClient(req));
-    if (req.seller) auth.revokeSeller(req.seller.id);
+    if (req.seller) {
+      auth.revokeSeller(req.seller.id);
+      ctx.hub.closeSession(req.seller.id);
+    }
     issueSession(req, reply, req.body?.deviceId);
     writeAudit(ctx.db, { action: "auth.login", entity: "auth", after: { ip: req.clientInfo.ip, via: req.clientInfo.scope }, deviceId: req.seller?.deviceId ?? null });
     return status(req);
@@ -80,6 +84,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext) 
     const s = req.seller;
     if (s && req.headers["x-csrf-token"] === s.csrfToken) {
       auth.lock(s.id);
+      // A locked screen must stop receiving carts and orders, not just stop sending requests.
+      ctx.hub.closeUnauthorized();
       req.seller = { ...s, lockedAt: new Date().toISOString() };
     }
     return status(req);
@@ -99,6 +105,8 @@ export async function registerAuthRoutes(app: FastifyInstance, ctx: AppContext) 
     { preHandler: ctx.requireSeller },
     async (req) => {
       await auth.changePin(req.body?.currentPin, req.body?.newPin, attemptClient(req), req.seller!.id);
+      // Every other device was just signed out; their open sockets go with them.
+      ctx.hub.closeUnauthorized();
       return status(req);
     },
   );

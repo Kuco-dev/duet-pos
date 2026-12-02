@@ -256,6 +256,18 @@ export class AuthService {
     };
   }
 
+  /** True while a seller session may read sales data: not revoked, not expired, not locked and not past the auto-lock time. */
+  sessionReadable(id: string): boolean {
+    const row = this.db.get<SessionRow>("SELECT * FROM auth_sessions WHERE id = ?", id);
+    if (!row || row.revoked_at || row.expires_at < nowIso() || row.locked_at) return false;
+    const autoLock = this.getAutoLockMinutes();
+    return !(autoLock > 0 && Date.now() - Date.parse(row.last_active_at) > autoLock * 60_000);
+  }
+
+  displayActive(id: string): boolean {
+    return !!this.db.get("SELECT 1 FROM display_sessions WHERE id = ? AND revoked_at IS NULL", id);
+  }
+
   /** Throttled to one write per 20s per session. */
   touch(session: SellerSession): void {
     if (Date.now() - Date.parse(session.lastActiveAt) < 20_000) return;

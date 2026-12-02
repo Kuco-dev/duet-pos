@@ -53,10 +53,17 @@ export class RealtimeHub {
     if (client.ws.readyState === client.ws.OPEN) client.ws.send(JSON.stringify(msg));
   }
 
+  private allowed(c: Client): boolean {
+    return c.role === "seller" ? this.auth.sessionReadable(c.sessionId) : this.auth.displayActive(c.sessionId);
+  }
+
   private broadcast(role: Client["role"], msg: ServerMessage): void {
     const data = JSON.stringify(msg);
     for (const c of this.clients) {
-      if (c.role === role && c.ws.readyState === c.ws.OPEN) c.ws.send(data);
+      if (c.role !== role || c.ws.readyState !== c.ws.OPEN) continue;
+      // A socket is authenticated only when it opens, so its session is checked again before anything is sent.
+      if (this.allowed(c)) c.ws.send(data);
+      else this.drop(c);
     }
   }
 
@@ -86,10 +93,22 @@ export class RealtimeHub {
   /** Closes sockets of a revoked session so it cannot keep receiving state. */
   closeSession(sessionId: string): void {
     for (const c of this.clients) {
-      if (c.sessionId === sessionId) {
-        this.send(c, { type: "session.revoked" });
-        c.ws.close(4001, "revoked");
-      }
+      if (c.sessionId === sessionId) this.drop(c);
+    }
+  }
+
+  private drop(c: Client): void {
+    this.send(c, { type: "session.revoked" });
+    c.ws.close(4001, "revoked");
+  }
+
+  /**
+   * Closes every socket whose session is no longer allowed to read (revoked, expired or locked).
+   * Sockets are authenticated only when they open, so this has to run whenever sessions change.
+   */
+  closeUnauthorized(): void {
+    for (const c of this.clients) {
+      if (!this.allowed(c)) this.drop(c);
     }
   }
 
@@ -122,6 +141,8 @@ export class RealtimeHub {
       }
       if (c.role === "display") this.auth.touchDisplay(c.sessionId);
     }
+    // Covers changes nobody announces to the hub: auto-lock, expiry and the reset-pin script.
+    this.closeUnauthorized();
   }
 
   dispose(): void {
