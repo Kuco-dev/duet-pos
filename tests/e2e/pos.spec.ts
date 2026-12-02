@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { type Browser, type BrowserContext, type Page, expect, test } from "@playwright/test";
+import { type Browser, type BrowserContext, type Locator, type Page, expect, test } from "@playwright/test";
 import jsQR from "jsqr";
 import { PNG } from "pngjs";
 import QRCode from "qrcode";
@@ -20,9 +20,10 @@ const VIEWPORTS = {
   tabletPortrait: { width: 800, height: 1280 },
 } as const;
 
-async function shot(page: Page, name: string) {
+// Screenshots are committed, so anything that identifies the machine running the tests (its LAN address) is masked.
+async function shot(page: Page, name: string, mask: Locator[] = []) {
   await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false });
+  await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false, mask, maskColor: "#cbd5e1" });
 }
 
 async function noHorizontalScroll(page: Page) {
@@ -148,7 +149,7 @@ test.describe.serial("Duet POS end-to-end", () => {
 
     // Last open item: the pairing panel opens on its own and the guide closes once a tablet pairs.
     await expect(step("display").getByRole("heading", { name: "구매자 디스플레이 연결" }).last()).toBeVisible();
-    await shot(seller, "setup-guide-display");
+    await shot(seller, "setup-guide-display", [step("display").getByLabel("네트워크 주소"), step("display").locator("code.settings-code")]);
     // The E2E server listens on 127.0.0.1 only, so the LAN pairing button is disabled; pair through the API instead.
     const code = (await api(seller, "POST", "/api/displays/pairing", {})).body.code as string;
     displayCtx = await browser.newContext({ viewport: VIEWPORTS.tabletLandscape });
