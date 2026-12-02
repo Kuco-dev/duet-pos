@@ -1,6 +1,6 @@
 {
   "name": "duet-pos",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Offline dual-client POS for event merchandise booths",
   "license": "MIT",
