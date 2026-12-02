@@ -68,6 +68,7 @@
 | 설치 | Node.js 22.18 이상 설치 후 `install.bat` 실행 | [1장](docs/MANUAL.ko.md#1-설치-인터넷이-필요한-유일한-단계) |
 | 실행 | `start.bat` → 판매자 화면이 자동으로 열립니다 | [2장](docs/MANUAL.ko.md#2-실행과-종료) |
 | PIN 설정 | 처음 실행 시 노트북에서 6~8자리 PIN 설정 (기본 PIN 없음) | [3장](docs/MANUAL.ko.md#3-판매자-pin) |
+| 판매 준비 | 계좌·카카오페이 QR·자동 잠금·태블릿 연결이 빠져 있으면 안내가 나오고, 모두 마치면 판매 화면으로 넘어갑니다 | [3장](docs/MANUAL.ko.md#판매-준비-안내) |
 | 태블릿 연결 | 설정 → 구매자 디스플레이 → 연결 QR 스캔 | [5장](docs/MANUAL.ko.md#5-구매자-디스플레이태블릿-연결) |
 | 스마트폰 접속 | 같은 네트워크에서 `http://노트북IP:4848/pos` 접속 후 PIN 로그인 | [2장](docs/MANUAL.ko.md#2-실행과-종료) |
 | 종료 | POS 창에서 `Ctrl + C` 또는 `stop.bat` | [2장](docs/MANUAL.ko.md#2-실행과-종료) |
