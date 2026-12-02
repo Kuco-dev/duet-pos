@@ -1,0 +1,45 @@
+# Dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Runtime data (sales DB, backups, uploads, reports) — never commit
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+backups/
+exports/
+reports/
+
+# Secrets and local config
+.env
+.env.*
+keystore.properties
+runtime.json
+
+# Local scratch output
+.tmp/
+_*.txt
+*.log
+
+# Test artifacts
+test-results/
+playwright-report/
+blob-report/
+coverage/
+screenshots/local/
+screenshots/e2e/report-*.png
+
+# Private material such as real payment QR images
+private/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,9 @@
+body { margin: 0; font-family: Pretendard, system-ui, sans-serif; }
+.boot { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
+:root[data-app="seller"] { background: var(--bg); color: var(--text); scrollbar-color: var(--border) transparent; }
+:root[data-app="seller"] *, :root[data-app="seller"] *::before, :root[data-app="seller"] *::after { box-sizing: border-box; }
+:root[data-app="seller"] body { overflow-x: hidden; font-variant-numeric: tabular-nums; word-break: keep-all; overflow-wrap: anywhere; }
+:root[data-app="seller"] :is(button, input, textarea, select) { font: inherit; color: inherit; }
+:root[data-app="seller"] :focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+:root[data-app="seller"] :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+:root[data-app="seller"] img { max-width: 100%; }

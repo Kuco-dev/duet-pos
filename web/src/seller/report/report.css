@@ -1,0 +1,61 @@
+.pos-report {
+  --bg: #f3f6f5;
+  --surface: #fff;
+  --surface-subtle: #eaf0ee;
+  --text: #1a2927;
+  --text-muted: #465d57;
+  --border: #c8d5d0;
+  --accent: #005d55;
+  --accent-soft: #dceee8;
+  --success: #146344;
+  --danger: #a52b3d;
+  width: 1920px;
+  padding: 66px 72px 50px;
+  display: grid;
+  gap: 34px;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 26px/1.4 Pretendard, "Malgun Gothic", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color-scheme: light;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.pos-report-dark {
+  --bg: #151c1e;
+  --surface: #202b2d;
+  --surface-subtle: #293638;
+  --text: #eff6f3;
+  --text-muted: #b6c9c3;
+  --border: #435957;
+  --accent: #8bdccb;
+  --accent-soft: #203f3b;
+  --success: #84dfac;
+  --danger: #ffa9b3;
+  color-scheme: dark;
+}
+.pos-report h1, .pos-report h2, .pos-report h3, .pos-report p { margin: 0; }
+.pos-report h1 { font-size: 56px; line-height: 1.15; }
+.pos-report h2 { font-size: 34px; }
+.pos-report h3 { font-size: 28px; }
+.report-header, .report-footer { display: flex; justify-content: space-between; gap: 28px; }
+.report-header { border-bottom: 2px solid var(--border); padding-bottom: 28px; align-items: center; }
+.report-header .analytics-brand { gap: 22px; }
+.report-header .analytics-mark { width: 104px; height: 104px; font-size: 40px; }
+.report-meta { text-align: right; flex: 0 0 36%; color: var(--text-muted); }
+.report-meta h2 { color: var(--text); margin-bottom: 5px; }
+.report-total { background: var(--accent-soft); padding: 28px 34px; display: grid; gap: 10px; }
+.report-total strong { color: var(--accent); font-size: 118px; line-height: 1.12; }
+.report-block { min-width: 0; display: grid; gap: 16px; align-content: start; }
+.pos-report .report-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pos-report .analytics-metrics-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pos-report .analytics-metric { padding: 16px 22px; }
+.pos-report .analytics-table-scroll { overflow: visible; }
+.pos-report .analytics-table th, .pos-report .analytics-table td { padding: 10px 14px; }
+.pos-report .analytics-table .analytics-text { min-width: 0; }
+.pos-report .ui-badge { font-size: .66em; }
+.pos-report .analytics-unsold { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pos-report .analytics-note { margin-top: 3px; }
+.report-leaders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 44px; }
+.report-footer { padding-top: 18px; border-top: 2px solid var(--border); color: var(--text-muted); font-size: 20px; }
+.report-footer strong { white-space: nowrap; }
