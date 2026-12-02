@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, backup } from "node:sqlite";
 import { type AppEnv, defaultDataDir, parseArgs } from "../server/config.ts";
+import { stripCredentials } from "../server/db/scrub.ts";
 
 const args = parseArgs(process.argv.slice(2));
 const env = (args.env === "development" || args.env === "test" ? args.env : "production") as AppEnv;
@@ -24,6 +25,13 @@ try {
   await backup(src, dest);
 } finally {
   src.close();
+}
+
+// The copy leaves this laptop (USB, cloud), so the PIN hash and login sessions are removed from it first.
+if (stripCredentials(dest) !== "ok") {
+  fs.rmSync(dest, { force: true });
+  console.error("  백업 파일 검증에 실패했습니다.");
+  process.exit(1);
 }
 
 const check = new DatabaseSync(dest, { readOnly: true });

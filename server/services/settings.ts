@@ -11,7 +11,7 @@ export const settingsSchemas = {
   booth: z.object({
     boothName: text(40).min(1, "부스 이름을 입력하세요."),
     eventName: text(60),
-    logoPath: z.string().max(200).nullable(),
+    logoPath: z.string().regex(/^branding\/[A-Za-z0-9_-][A-Za-z0-9._-]{0,120}\.(webp|png|jpe?g)$/).nullable(),
     timeZone: z.string().refine(isValidTimeZone, "올바른 시간대가 아닙니다."),
   }),
   seller: z.object({

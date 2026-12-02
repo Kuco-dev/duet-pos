@@ -1,12 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { backup as sqliteBackup } from "node:sqlite";
+import sharp from "sharp";
 import type { Db } from "../db/database.ts";
 import type { BackupFileInfo, IntegrityReport } from "../../shared/types.ts";
 import { LATEST_SCHEMA_VERSION } from "../db/migrations.ts";
+import { hasCredentials, stripCredentials } from "../db/scrub.ts";
 import { HttpError, badRequest, nowIso } from "../util.ts";
 import { checkIntegrity } from "./integrity.ts";
-import { MEDIA_NAME, listMediaFiles, resolveMediaPath } from "./media.ts";
+import { MAX_UPLOAD_BYTES, MEDIA_NAME, listMediaFiles, resolveMediaPath } from "./media.ts";
 import { writeAudit } from "./audit.ts";
 
 export const BACKUP_FORMAT = "duet-pos-backup";
@@ -31,6 +33,9 @@ export const BACKUP_TABLES = [
 ] as const;
 
 const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
+// Bundled catalogue images are copied as they are, so the per-file ceiling is looser than the upload limit.
+const MAX_RESTORE_IMAGE_BYTES = 4 * MAX_UPLOAD_BYTES;
+const RESTORABLE_IMAGE_FORMATS = new Set(["jpeg", "png", "webp"]);
 
 export interface BackupJson {
   format: typeof BACKUP_FORMAT;
@@ -77,15 +82,48 @@ export class BackupService {
   async snapshot(kind: BackupFileInfo["kind"]): Promise<BackupFileInfo> {
     const name = `pos-${kind}-${stamp()}-${Math.random().toString(36).slice(2, 6)}.sqlite`;
     const dest = path.join(this.backupDir, name);
-    await sqliteBackup(this.db.raw, dest);
-    const verify = new (await import("node:sqlite")).DatabaseSync(dest, { readOnly: true });
+    // Written under a name the backup list and download route do not recognise until the credentials are gone.
+    const partial = `${dest}.partial`;
     try {
-      const r = verify.prepare("PRAGMA quick_check").get() as { quick_check: string };
-      if (r.quick_check !== "ok") throw new Error(`백업 파일 검증 실패: ${r.quick_check}`);
+      await sqliteBackup(this.db.raw, partial);
+      // The copy is a full database, so the PIN hash and sessions are removed before the file can be downloaded or carried away.
+      const check = stripCredentials(partial);
+      if (check !== "ok") throw new Error(`백업 파일 검증 실패: ${check}`);
+      fs.renameSync(partial, dest);
     } finally {
-      verify.close();
+      for (const f of [partial, `${partial}-wal`, `${partial}-shm`, `${partial}-journal`]) fs.rmSync(f, { force: true });
     }
     return this.info(name)!;
+  }
+
+  /**
+   * Snapshots made before 1.2.1 still carry the PIN hash and sessions. Each one is rewritten once, on a temporary copy
+   * that replaces the original only after it passes the integrity check; the file time is kept so pruning order is unchanged.
+   */
+  scrubExisting(): number {
+    let cleaned = 0;
+    for (const b of this.list()) {
+      if (!b.name.endsWith(".sqlite")) continue;
+      const full = path.join(this.backupDir, b.name);
+      const tmp = `${full}.scrub`;
+      try {
+        if (!hasCredentials(full)) continue;
+        const st = fs.statSync(full);
+        fs.copyFileSync(full, tmp);
+        const check = stripCredentials(tmp);
+        if (check !== "ok") throw new Error(check);
+        fs.utimesSync(tmp, st.atime, st.mtime);
+        fs.renameSync(tmp, full);
+        // Side files of the replaced WAL-mode original no longer belong to anything.
+        for (const f of [`${full}-wal`, `${full}-shm`]) fs.rmSync(f, { force: true });
+        cleaned += 1;
+      } catch (e) {
+        this.lastError = `이전 백업 파일(${b.name})에서 로그인 정보를 지우지 못했습니다: ${(e as Error).message}`;
+      } finally {
+        for (const f of [tmp, `${tmp}-wal`, `${tmp}-shm`, `${tmp}-journal`]) fs.rmSync(f, { force: true });
+      }
+    }
+    return cleaned;
   }
 
   private info(name: string): BackupFileInfo | null {
@@ -195,11 +233,35 @@ export class BackupService {
     for (const t of BACKUP_TABLES) {
       if (!Array.isArray(b.tables[t])) throw badRequest(`백업에 ${t} 데이터가 없습니다.`);
     }
-    if (b.media && typeof b.media !== "object") throw badRequest("백업 이미지 데이터가 올바르지 않습니다.");
-    for (const rel of Object.keys(b.media ?? {})) {
+    if (b.media !== undefined && (!b.media || typeof b.media !== "object" || Array.isArray(b.media))) throw badRequest("백업 이미지 데이터가 올바르지 않습니다.");
+    for (const [rel, value] of Object.entries(b.media ?? {})) {
       if (!MEDIA_NAME.test(rel)) throw badRequest(`허용되지 않는 이미지 경로입니다: ${rel}`);
+      if (typeof value !== "string") throw badRequest(`백업 이미지 데이터가 올바르지 않습니다: ${rel}`);
     }
     return b as BackupJson;
+  }
+
+  /**
+   * Media files are served to the public customer display, so a backup may only bring in real images.
+   * Each entry is decoded and inspected before anything is written to disk.
+   */
+  private async decodeMedia(backup: BackupJson): Promise<Map<string, Buffer>> {
+    const files = new Map<string, Buffer>();
+    let total = 0;
+    for (const [rel, b64] of Object.entries(backup.media ?? {})) {
+      const buf = Buffer.from(b64, "base64");
+      total += buf.length;
+      if (buf.length > MAX_RESTORE_IMAGE_BYTES || total > MAX_MEDIA_BYTES) throw badRequest(`백업에 들어 있는 이미지가 너무 큽니다: ${rel}`);
+      let format: string | undefined;
+      try {
+        format = (await sharp(buf, { limitInputPixels: 40_000_000 }).metadata()).format;
+      } catch {
+        format = undefined;
+      }
+      if (!format || !RESTORABLE_IMAGE_FORMATS.has(format)) throw badRequest(`백업에 이미지가 아닌 파일이 들어 있습니다: ${rel}`);
+      files.set(rel, buf);
+    }
+    return files;
   }
 
   /**
@@ -248,8 +310,9 @@ export class BackupService {
     }
   }
 
-  preview(raw: unknown): RestorePreview {
+  async preview(raw: unknown): Promise<RestorePreview> {
     const backup = this.parse(raw);
+    await this.decodeMedia(backup);
     const report = this.stage(backup);
     if (!report.ok) {
       throw new HttpError(422, "BACKUP_INVALID", "백업 데이터의 무결성 검사에 실패했습니다.", report);
@@ -270,17 +333,18 @@ export class BackupService {
    */
   async restore(raw: unknown, deviceId: string | null): Promise<{ preRestoreBackup: string; report: IntegrityReport }> {
     const backup = this.parse(raw);
+    const media = await this.decodeMedia(backup);
     const staged = this.stage(backup);
     if (!staged.ok) throw new HttpError(422, "BACKUP_INVALID", "백업 데이터의 무결성 검사에 실패했습니다.", staged);
 
     const pre = await this.snapshot("pre-restore");
     const writtenMedia: string[] = [];
     try {
-      for (const [rel, b64] of Object.entries(backup.media ?? {})) {
+      for (const [rel, buf] of media) {
         const full = resolveMediaPath(this.mediaDir, rel);
         if (!full || fs.existsSync(full)) continue;
         fs.mkdirSync(path.dirname(full), { recursive: true });
-        fs.writeFileSync(full, Buffer.from(b64, "base64"));
+        fs.writeFileSync(full, buf);
         writtenMedia.push(full);
       }
       this.db.tx(() => {
