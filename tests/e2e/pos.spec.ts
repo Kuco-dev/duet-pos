@@ -36,7 +36,7 @@ async function api(page: Page, method: string, url: string, body?: unknown) {
       const s = await (await fetch("/api/auth/status")).json();
       const r = await fetch(url, {
         method,
-        headers: { "content-type": "application/json", "x-csrf-token": s.csrfToken ?? "" },
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), "x-csrf-token": s.csrfToken ?? "" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       return { status: r.status, body: await r.json().catch(() => null) };
@@ -103,52 +103,101 @@ test.describe.serial("Duet POS end-to-end", () => {
     await seller.getByLabel("PIN", { exact: true }).fill(PIN);
     await seller.getByLabel("PIN 확인").fill(PIN);
     await seller.getByRole("button", { name: "PIN 설정" }).click();
-    await expect(seller.locator("button.sales-product").first()).toBeVisible();
-    await expect(seller.locator("button.sales-product:not(.sales-custom-card)")).toHaveCount(20);
-    await expect(seller.locator("button.sales-custom-card")).toHaveCount(1);
+    await expect(seller.getByRole("heading", { name: "판매를 시작하기 전에 준비해 주세요" })).toBeVisible();
+    await expect(seller.locator("button.sales-product")).toHaveCount(0);
     await api(seller, "PATCH", "/api/settings/booth", { boothName: "Duet Studio", eventName: "봄 마켓" });
     await api(seller, "PATCH", "/api/settings/display", { autoResetSeconds: 3 });
   });
 
-  test("customer display pairs with a code and shows the welcome screen", async () => {
-    const pairing = await api(seller, "POST", "/api/displays/pairing", {});
+  test("setup guide stays until every requirement is met, then opens the sales screen", async () => {
+    const step = (id: string) => seller.locator(`[data-step="${id}"]`);
+    await expect(seller.getByRole("status").filter({ hasText: "5개 중 1개 완료" })).toBeVisible();
+    await expect(step("pin")).toHaveAttribute("data-done", "true");
+    for (const id of ["account", "kakaopay", "autolock", "display"]) await expect(step(id)).toHaveAttribute("data-done", "false");
+    await noHorizontalScroll(seller);
+    await shot(seller, "setup-guide-laptop");
+    await seller.setViewportSize(VIEWPORTS.phone);
+    await noHorizontalScroll(seller);
+    await shot(seller, "setup-guide-phone");
+    await seller.setViewportSize(VIEWPORTS.laptop);
+
+    // Dummy payloads (not real accounts / KakaoPay codes).
+    const tossPng = await QRCode.toBuffer(`supertoss://send?amount=0&bank=${encodeURIComponent("카카오")}&accountNo=${ACCOUNT}&origin=qr`, { margin: 4, scale: 8 });
+    const kakaoPng = await QRCode.toBuffer(KAKAO_LINK, { margin: 4, scale: 8 });
+    await step("account").getByRole("button", { name: "설정 열기" }).click();
+    const input = step("account").getByLabel("송금 QR 이미지 선택");
+    await input.setInputFiles({ name: "toss.png", mimeType: "image/png", buffer: tossPng });
+    await expect(seller.getByText("토스 QR에서 은행과 계좌번호를 불러왔습니다.", { exact: false })).toBeVisible({ timeout: 20_000 });
+    await expect(step("account").getByLabel("계좌번호")).toHaveValue(ACCOUNT);
+    await expect(step("account")).toHaveAttribute("data-done", "false");
+    await step("account").getByLabel(/예금주/).fill("테스트");
+    // The card also embeds the bank-name mapping table, which has its own save button.
+    await step("account").locator("form").filter({ has: seller.getByLabel("계좌번호") }).getByRole("button", { name: "저장", exact: true }).click();
+    await expect(step("account")).toHaveAttribute("data-done", "true");
+
+    await step("kakaopay").getByRole("button", { name: "설정 열기" }).click();
+    await step("kakaopay").getByLabel("송금 QR 이미지 선택").setInputFiles({ name: "kakao.png", mimeType: "image/png", buffer: kakaoPng });
+    await expect(step("kakaopay")).toHaveAttribute("data-done", "true", { timeout: 20_000 });
+    await shot(seller, "settings-payment-qr");
+
+    await step("autolock").getByLabel(/자동 잠금 시간/).fill("240");
+    await step("autolock").getByRole("button", { name: "저장", exact: true }).click();
+    await expect(step("autolock")).toHaveAttribute("data-done", "true");
+    await expect(seller.getByRole("status").filter({ hasText: "5개 중 4개 완료" })).toBeVisible();
+    await expect(seller.locator("button.sales-product")).toHaveCount(0);
+
+    // Last open item: the pairing panel opens on its own and the guide closes once a tablet pairs.
+    await expect(step("display").getByRole("heading", { name: "구매자 디스플레이 연결" }).last()).toBeVisible();
+    await shot(seller, "setup-guide-display");
+    // The E2E server listens on 127.0.0.1 only, so the LAN pairing button is disabled; pair through the API instead.
+    const code = (await api(seller, "POST", "/api/displays/pairing", {})).body.code as string;
     displayCtx = await browser.newContext({ viewport: VIEWPORTS.tabletLandscape });
     await offline(displayCtx);
     display = await displayCtx.newPage();
     await display.goto("/display");
-    await display.getByRole("textbox").first().fill(pairing.body.code);
+    await display.getByRole("textbox").first().fill(code);
     await display.getByRole("button", { name: "연결하기" }).click();
     await expect(display.getByText("어서 오세요! 방문해 주셔서 감사합니다.")).toBeVisible();
     await noHorizontalScroll(display);
     await shot(display, "display-welcome-landscape");
+
+    await expect(seller.locator("button.sales-product").first()).toBeVisible();
+    await expect(seller.getByText("준비를 마쳤습니다. 판매를 시작하세요.")).toBeVisible();
+    await expect(seller.locator("button.sales-product:not(.sales-custom-card)")).toHaveCount(20);
+    await expect(seller.locator("button.sales-custom-card")).toHaveCount(1);
+    await expect(seller).toHaveURL(/\/pos$/);
   });
 
-  test("transfer without any account still switches the display to the transfer screen", async () => {
+  test("once set up, reloading goes straight to sales and a missing account shows the warning", async () => {
+    await seller.reload();
+    await expect(seller.locator("button.sales-product").first()).toBeVisible();
+    await expect(seller.getByRole("heading", { name: "판매를 시작하기 전에 준비해 주세요" })).toHaveCount(0);
+
+    // Removing the account mid-session must not bring the guide back.
+    const saved = (await api(seller, "GET", "/api/settings")).body.account;
+    expect((await api(seller, "PATCH", "/api/settings/account", { accountNo: "", tossBank: "", bankLabel: "", holder: "" })).status).toBe(200);
+    expect((await api(seller, "DELETE", "/api/settings/payment-qr/kakaopay")).status).toBe(200);
     await seller.locator("button.sales-product", { hasText: "일러스트 엽서" }).click();
     await seller.getByRole("button", { name: "계좌이체", exact: true }).click();
     await expect(display.getByRole("region", { name: "계좌이체 안내" })).toBeVisible();
     await expect(display.getByText("판매자에게 송금 계좌를 문의해 주세요.")).toBeVisible();
     await expect(display.locator(".display-root")).toContainText("1,000원");
     await expect(seller.getByText(/계좌 정보가 없어/)).toBeVisible();
+    await expect(seller.getByRole("heading", { name: "판매를 시작하기 전에 준비해 주세요" })).toHaveCount(0);
     await shot(display, "display-transfer-unconfigured");
     await api(seller, "POST", "/api/cart/clear", {});
+    await api(seller, "PATCH", "/api/settings/account", { accountNo: saved.accountNo, tossBank: saved.tossBank, bankLabel: saved.bankLabel, holder: saved.holder });
   });
 
   test("settings: upload Toss and KakaoPay QR images, then account + both QRs appear on the display", async () => {
-    // Dummy payloads (not real accounts / KakaoPay codes).
-    const tossPng = await QRCode.toBuffer(`supertoss://send?amount=0&bank=${encodeURIComponent("카카오")}&accountNo=${ACCOUNT}&origin=qr`, { margin: 4, scale: 8 });
+    // Upload before reloading: with the KakaoPay QR still missing, a fresh page load would show the setup guide again.
     const kakaoPng = await QRCode.toBuffer(KAKAO_LINK, { margin: 4, scale: 8 });
-    await seller.goto("/pos/settings");
+    await seller.getByRole("link", { name: "설정" }).click();
     await seller.getByRole("button", { name: /계좌 및 토스 QR/ }).first().click();
-    const input = seller.getByLabel("송금 QR 이미지 선택");
-    await input.setInputFiles({ name: "toss.png", mimeType: "image/png", buffer: tossPng });
-    await expect(seller.getByText("토스 QR에서 은행과 계좌번호를 불러왔습니다.", { exact: false })).toBeVisible({ timeout: 20_000 });
-    await expect(seller.getByLabel("계좌번호")).toHaveValue(ACCOUNT);
-    await input.setInputFiles({ name: "kakao.png", mimeType: "image/png", buffer: kakaoPng });
+    await seller.getByLabel("송금 QR 이미지 선택").setInputFiles({ name: "kakao.png", mimeType: "image/png", buffer: kakaoPng });
     await expect(seller.getByText("카카오페이 QR을 등록했습니다.")).toBeVisible({ timeout: 20_000 });
     await expect(seller.getByRole("img", { name: "등록된 카카오페이 송금 QR" })).toBeVisible();
-    await shot(seller, "settings-payment-qr");
-    await api(seller, "PATCH", "/api/settings/account", { holder: "테스트" });
+    await expect(seller.getByLabel("계좌번호")).toHaveValue(ACCOUNT);
     await seller.goto("/pos");
     await expect(seller.locator("button.sales-product").first()).toBeVisible();
 
@@ -257,9 +306,11 @@ test.describe.serial("Duet POS end-to-end", () => {
 
   test("sales history, refund dialog and stats screens render", async () => {
     await seller.getByRole("link", { name: "판매 내역" }).click();
-    await expect(seller.getByText(/\d{6}-\d{3}/).filter({ visible: true }).first()).toBeVisible();
+    // The checkout toast also contains an order number, so only the list's order buttons are targeted.
+    const orderLink = seller.locator("button.orders-link").filter({ visible: true }).first();
+    await expect(orderLink).toBeVisible();
     await shot(seller, "orders-list-laptop");
-    await seller.getByText(/\d{6}-\d{3}/).filter({ visible: true }).first().click();
+    await orderLink.click();
     await expect(seller.getByRole("button", { name: /판매 수정/ }).first()).toBeVisible();
     await shot(seller, "order-detail-laptop");
     await seller.getByRole("button", { name: "환불", exact: true }).first().click();
