@@ -68,7 +68,7 @@ function TabletPreview() {
   </div>;
 }
 
-function DisplayConnection({ active, lanEnabled, timeZone }: { active: boolean; lanEnabled: boolean; timeZone: string }) {
+export function DisplayConnection({ active, lanEnabled, timeZone }: { active: boolean; lanEnabled: boolean; timeZone: string }) {
   const { displays, socket, reportError, toast } = useSeller();
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
   const [initialDisplays, setInitialDisplays] = useState<DisplayClientInfo[]>([]);

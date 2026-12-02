@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { BarChart3, Calculator, CircleHelp, History, Lock, Monitor, Moon, Package, Settings, ShoppingBag, Sun, Wifi, WifiOff } from "lucide-react";
-import type { AuthStatus } from "@shared/types.ts";
+import type { AuthStatus, DisplayClientInfo, PairingInfo } from "@shared/types.ts";
 import { Badge, Button, ConfirmDialog, IconButton, Input, Keypad, Modal, Panel, Spinner, Toasts, type KeypadKey } from "../components/ui.tsx";
 import { ApiError, api, deviceId } from "../lib/api.ts";
+import { SetupGuide, setupStatus } from "./setup/SetupGuide.tsx";
 import { SELLER_SHORTCUTS, shortcutsBlocked } from "./shortcuts.ts";
 import { SellerProvider, useSeller } from "./store.tsx";
 import "./seller.css";
@@ -95,8 +96,10 @@ function PinGate({ auth }: { auth: AuthStatus }) {
 
 function readRoute() { return routes.findIndex((entry) => entry.path === location.pathname.replace(/\/$/, "")); }
 
+type SetupSession = { sessionId: string; fetchedDisplays: DisplayClientInfo[]; phase: "pending" | "guide" | "done" };
+
 function SellerShell() {
-  const { settings, saveSettings, auth, refreshAuth, socket, displays, control, claimControl, reportError } = useSeller();
+  const { settings, saveSettings, auth, refreshAuth, socket, displays, control, claimControl, reportError, toast } = useSeller();
   const theme = useTheme();
   const [current, setCurrent] = useState(() => Math.max(0, readRoute()));
   const [salesVisited, setSalesVisited] = useState(() => readRoute() <= 0);
@@ -105,13 +108,46 @@ function SellerShell() {
   const [claiming, setClaiming] = useState(false);
   const [locking, setLocking] = useState(false);
   const [themeBusy, setThemeBusy] = useState(false);
+  const [setup, setSetup] = useState<SetupSession | null>(null);
+  const displayRequest = useRef<{ sessionId: string; promise: Promise<DisplayClientInfo[]> } | null>(null);
   const ready = !!auth?.authenticated && !auth.locked;
+  const sessionId = auth?.sessionId;
+  const sessionSetup = setup?.sessionId === sessionId ? setup : null;
+  const setupPhase = sessionSetup?.phase;
+  const knownDisplays = displays.length > 0 ? displays : sessionSetup?.fetchedDisplays ?? [];
+  const status = settings && setupStatus(settings, knownDisplays.length > 0);
+  const allMet = status !== null && Object.values(status).every(Boolean);
   const shortcutsEnabled = settings?.seller.shortcutsEnabled;
   const navigate = (index: number) => {
     if (readRoute() !== index) history.pushState(null, "", routes[index].path);
     if (index === 0) setSalesVisited(true);
     setCurrent(index);
   };
+  const finishSetup = useEffectEvent(() => {
+    navigate(0);
+    toast("준비를 마쳤습니다. 판매를 시작하세요.", "success");
+  });
+  useEffect(() => {
+    if (!ready || !sessionId || setupPhase) return;
+    if (displayRequest.current?.sessionId !== sessionId) {
+      const promise = api.get<{ displays: DisplayClientInfo[]; pairing: PairingInfo | null }>("/api/displays")
+        .then((result) => result.displays, () => []);
+      displayRequest.current = { sessionId, promise };
+    }
+    let active = true;
+    void displayRequest.current.promise.then((fetchedDisplays) => {
+      if (active) setSetup({ sessionId, fetchedDisplays, phase: "pending" });
+    });
+    return () => { active = false; };
+  }, [ready, sessionId, setupPhase]);
+  useEffect(() => {
+    if (!ready || !settings || !sessionSetup || sessionSetup.phase === "done") return;
+    if (sessionSetup.phase === "pending") setSetup({ ...sessionSetup, phase: allMet ? "done" : "guide" });
+    else if (allMet) {
+      setSetup({ ...sessionSetup, phase: "done" });
+      finishSetup();
+    }
+  }, [ready, settings, sessionSetup, allMet]);
   useEffect(() => {
     const update = () => {
       const index = Math.max(0, readRoute());
@@ -122,7 +158,7 @@ function SellerShell() {
     return () => removeEventListener("popstate", update);
   }, []);
   useEffect(() => {
-    if (!ready || !shortcutsEnabled) return;
+    if (!ready || setupPhase !== "done" || !shortcutsEnabled) return;
     const handle = (event: KeyboardEvent) => {
       if (shortcutsBlocked(event)) return;
       const match = /^Digit([1-6])$/.exec(event.code) ?? /^([1-6])$/.exec(event.key);
@@ -131,10 +167,12 @@ function SellerShell() {
     };
     addEventListener("keydown", handle);
     return () => removeEventListener("keydown", handle);
-  }, [ready, shortcutsEnabled]);
+  }, [ready, setupPhase, shortcutsEnabled]);
 
   if (!auth) return <div className="boot"><Spinner label="판매자 화면을 불러오는 중" /></div>;
   if (!ready) return <PinGate key={`${auth.pinConfigured}:${auth.locked}`} auth={auth} />;
+  if (!setupPhase || setupPhase === "pending" || !settings || !status) return <div className="boot"><Spinner label="판매 준비 상태를 확인하는 중" /></div>;
+  if (setupPhase === "guide") return <SetupGuide key={sessionId} settings={settings} status={status} />;
 
   const booth = settings?.booth.boothName || "Duet POS";
   const displayConnected = displays.some((item) => item.connected);
