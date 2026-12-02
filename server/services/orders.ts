@@ -20,7 +20,7 @@ import type {
   RevisionRecord,
 } from "../../shared/types.ts";
 import { MAX_UNIT_PRICE, assertQuantity, assertWon, priceOrder, refundValue } from "../../shared/money.ts";
-import { HttpError, badRequest, conflict, dateRangeToUtc, notFound, nowIso, zonedParts } from "../util.ts";
+import { HttpError, badRequest, conflict, dateRangeToUtc, isDateString, notFound, nowIso, zonedParts } from "../util.ts";
 import type { CatalogService } from "./catalog.ts";
 import type { CartService } from "./cart.ts";
 import { validateDiscount, wrapPricing } from "./cart.ts";
@@ -408,6 +408,7 @@ export class OrderService {
       );
       params.push(q, q, q, q, query.q.trim());
     }
+    if ((query.from && !isDateString(query.from)) || (query.to && !isDateString(query.to))) throw badRequest("날짜 형식이 올바르지 않습니다.");
     const { fromIso, toIso } = dateRangeToUtc(query.from, query.to, this.settings.get("booth").timeZone);
     if (fromIso) {
       where.push("o.created_at >= ?");

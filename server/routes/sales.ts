@@ -15,6 +15,7 @@ import type {
   UpdateCartInput,
   UpdateLineInput,
 } from "../../shared/types.ts";
+import { badRequest } from "../util.ts";
 import { idParam } from "./catalog.ts";
 
 export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -27,9 +28,15 @@ export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext)
 
   app.get("/api/cart", seller, async () => cart.snapshot());
 
+  // Handlers read fields straight off the body, so anything that is not a JSON object is refused first.
+  const jsonBody = <T>(req: FastifyRequest): T => {
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) throw badRequest("요청 형식이 올바르지 않습니다.");
+    return req.body as T;
+  };
+
   const mutateCart = <T>(cause: string, fn: (body: T) => ReturnType<typeof cart.snapshot>) =>
     async (req: FastifyRequest) => {
-      const snapshot = fn(req.body as T);
+      const snapshot = fn(jsonBody<T>(req));
       ctx.emitCart(snapshot, cause);
       return snapshot;
     };
@@ -37,7 +44,7 @@ export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext)
   app.post("/api/cart/items", writer, mutateCart<AddItemInput>("cart.updated", (b) => cart.addItem(b)));
   app.post("/api/cart/custom", writer, mutateCart<AddCustomInput>("cart.updated", (b) => cart.addCustom(b)));
   app.patch<{ Params: { id: string } }>("/api/cart/items/:id", writer, async (req) => {
-    const snapshot = cart.updateLine(idParam(req), req.body as UpdateLineInput);
+    const snapshot = cart.updateLine(idParam(req), jsonBody<UpdateLineInput>(req));
     ctx.emitCart(snapshot, "cart.updated");
     return snapshot;
   });
@@ -47,7 +54,7 @@ export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext)
     return snapshot;
   });
   app.patch("/api/cart", writer, async (req) => {
-    const body = (req.body ?? {}) as UpdateCartInput;
+    const body = jsonBody<UpdateCartInput>(req);
     const snapshot = cart.update(body);
     const cause =
       body.paymentMethod !== undefined ? "payment-method.changed" : body.cashReceived !== undefined ? "cash-details.updated" : "cart.updated";
@@ -77,7 +84,7 @@ export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext)
   });
 
   app.post("/api/cart/checkout", writer, async (req): Promise<CheckoutResult> => {
-    const input = req.body as CheckoutInput;
+    const input = jsonBody<CheckoutInput>(req);
     const { replayed, orderId } = orders.checkout(input, dev(req));
     const order = orders.detail(orderId);
     const snapshot = cart.snapshot();
@@ -115,37 +122,37 @@ export async function registerSalesRoutes(app: FastifyInstance, ctx: AppContext)
 
   app.post<{ Params: { id: string } }>("/api/orders/:id/revise", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.revise(id, req.body as ReviseOrderInput, dev(req));
+    const detail = orders.revise(id, jsonBody<ReviseOrderInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });
   app.post<{ Params: { id: string } }>("/api/orders/:id/payment-method", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.changePaymentMethod(id, req.body as PaymentMethodChangeInput, dev(req));
+    const detail = orders.changePaymentMethod(id, jsonBody<PaymentMethodChangeInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });
   app.post<{ Params: { id: string } }>("/api/orders/:id/memo", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.updateMemo(id, req.body as MemoInput, dev(req));
+    const detail = orders.updateMemo(id, jsonBody<MemoInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });
   app.post<{ Params: { id: string } }>("/api/orders/:id/refund", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.refund(id, req.body as RefundInput, dev(req));
+    const detail = orders.refund(id, jsonBody<RefundInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });
   app.post<{ Params: { id: string } }>("/api/orders/:id/cancel", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.cancel(id, req.body as CancelInput, dev(req));
+    const detail = orders.cancel(id, jsonBody<CancelInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });
   app.post<{ Params: { id: string } }>("/api/orders/:id/payments", seller, async (req) => {
     const id = idParam(req);
-    const detail = orders.recordPayment(id, req.body as PaymentRecordInput, dev(req));
+    const detail = orders.recordPayment(id, jsonBody<PaymentRecordInput>(req), dev(req));
     orderChanged(id);
     return detail;
   });

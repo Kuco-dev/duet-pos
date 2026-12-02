@@ -96,7 +96,8 @@ export function addDays(date: string, days: number): string {
 }
 
 export function isDateString(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+  // The year is bounded so that adding a day can never leave the four-digit range the range helpers slice on.
+  return typeof value === "string" && /^(19|20)\d{2}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
 /** Inclusive local-date range → half-open UTC ISO range. */

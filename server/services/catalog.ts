@@ -123,14 +123,15 @@ export class CatalogService {
     };
   }
 
+  // Ids arrive from request bodies; anything that is not an integer cannot be bound to the query.
   productRow(id: number): ProductRow {
-    const row = this.db.get<ProductRow>("SELECT * FROM products WHERE id = ?", id);
+    const row = Number.isSafeInteger(id) ? this.db.get<ProductRow>("SELECT * FROM products WHERE id = ?", id) : undefined;
     if (!row) throw notFound("상품을 찾을 수 없습니다.");
     return row;
   }
 
   variantRow(id: number): VariantRow {
-    const row = this.db.get<VariantRow>("SELECT * FROM product_variants WHERE id = ?", id);
+    const row = Number.isSafeInteger(id) ? this.db.get<VariantRow>("SELECT * FROM product_variants WHERE id = ?", id) : undefined;
     if (!row) throw notFound("옵션을 찾을 수 없습니다.");
     return row;
   }
