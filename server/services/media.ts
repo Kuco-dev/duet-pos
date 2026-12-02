@@ -56,6 +56,17 @@ export async function storeImage(
   return rel;
 }
 
+/** Deletes a stored file that settings no longer refer to. Best effort: a missing or busy file is not an error. */
+export function removeMedia(mediaDir: string, rel: string | null): void {
+  const full = rel ? resolveMediaPath(mediaDir, rel) : null;
+  if (!full) return;
+  try {
+    fs.rmSync(full, { force: true });
+  } catch {
+    // The setting no longer points at the file; a leftover file is not worth failing the request.
+  }
+}
+
 export function listMediaFiles(mediaDir: string): string[] {
   const out: string[] = [];
   if (!fs.existsSync(mediaDir)) return out;

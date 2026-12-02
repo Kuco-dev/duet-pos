@@ -4,11 +4,11 @@ import type { AppContext } from "../app.ts";
 import type { NetworkInfo, PairingInfo, SettingsGroup, StatsQuery } from "../../shared/types.ts";
 import { SETTINGS_GROUPS } from "../services/settings.ts";
 import { maskAccount, writeAudit } from "../services/audit.ts";
-import { storeImage } from "../services/media.ts";
+import { removeMedia, storeImage } from "../services/media.ts";
 import { readPaymentQr, storePaymentQrImage } from "../services/paymentQr.ts";
 import { CSV_KINDS, type CsvKind } from "../services/exports.ts";
 import { checkIntegrity } from "../services/integrity.ts";
-import { listLanAddresses } from "../services/network.ts";
+import { listLanAddresses, safeHost } from "../services/network.ts";
 import { HttpError, badRequest, zonedParts } from "../util.ts";
 import { readUpload } from "./catalog.ts";
 
@@ -91,6 +91,7 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: AppContext)
       const rel = await storePaymentQrImage(ctx.config.mediaDir, buffer);
       const { before, after } = settings.update("account", { kakaoPayQrPath: rel, kakaoPayQrLink: decoded.link });
       writeAudit(ctx.db, { action: "settings.kakaopay_qr", entity: "settings", entityId: "account", before: before.kakaoPayQrPath, after: after.kakaoPayQrPath, deviceId: dev(req) });
+      removeMedia(ctx.config.mediaDir, before.kakaoPayQrPath);
     } else {
       const label = settings.get("bankMap").find((b) => b.tossBank === decoded.tossBank)?.label ?? decoded.tossBank;
       const current = settings.get("account");
@@ -108,6 +109,8 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: AppContext)
   app.delete("/api/settings/payment-qr/kakaopay", seller, async (req) => {
     const { before } = settings.update("account", { kakaoPayQrPath: null, kakaoPayQrLink: null });
     writeAudit(ctx.db, { action: "settings.kakaopay_qr", entity: "settings", entityId: "account", before: before.kakaoPayQrPath, after: null, deviceId: dev(req) });
+    // The image is a payment link to the seller's account: removing it from settings must also take it off the public /media path.
+    removeMedia(ctx.config.mediaDir, before.kakaoPayQrPath);
     ctx.emitSettings(["account"]);
     return settings.all();
   });
@@ -203,7 +206,8 @@ export async function registerAdminRoutes(app: FastifyInstance, ctx: AppContext)
   // Over an HTTPS tunnel the tablet must open the same public address the seller is using; otherwise the LAN address.
   const pairingInfo = (req: FastifyRequest, p: { code: string; token: string; expiresAt: string }): PairingInfo => {
     const net = networkInfo();
-    const base = req.clientInfo.https && req.headers.host ? `https://${req.headers.host}` : `http://${net.selectedAddress ?? "localhost"}:${net.port}`;
+    const host = safeHost(req.headers.host);
+    const base = req.clientInfo.https && host ? `https://${host}` : `http://${net.selectedAddress ?? "localhost"}:${net.port}`;
     return { code: p.code, expiresAt: p.expiresAt, url: `${base}/display?pair=${p.token}` };
   };
 

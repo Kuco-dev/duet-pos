@@ -34,6 +34,13 @@ export function isLoopback(ip: string | undefined): boolean {
   return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
 }
 
+const HOST_HEADER = /^(?:[a-z0-9_][a-z0-9._-]{0,253}|\[[0-9a-f:.]{2,45}\])(?::\d{1,5})?$/i;
+
+/** The Host header is text chosen by the client: only a plain host name or address, with an optional port, may be echoed into headers or links. */
+export function safeHost(value: string | undefined): string | null {
+  return value !== undefined && HOST_HEADER.test(value) ? value : null;
+}
+
 export type ClientScope = "local" | "lan" | "remote";
 
 export interface ClientInfo {

@@ -25,7 +25,8 @@ import { DisplayService } from "./services/display.ts";
 import { RealtimeHub } from "./services/realtime.ts";
 import { ControlService } from "./services/control.ts";
 import { MAX_UPLOAD_BYTES, resolveMediaPath } from "./services/media.ts";
-import { type ClientInfo, describeClient, isLoopback, listLanAddresses } from "./services/network.ts";
+import { type ClientInfo, describeClient, isLoopback, listLanAddresses, safeHost } from "./services/network.ts";
+import { writeAudit } from "./services/audit.ts";
 import { registerAuthRoutes } from "./routes/auth.ts";
 import { registerCatalogRoutes } from "./routes/catalog.ts";
 import { registerSalesRoutes } from "./routes/sales.ts";
@@ -84,12 +85,17 @@ export async function createApp(config: AppConfig, opts: { logger?: boolean; run
   const stats = new StatsService(db, settings);
   const exportsSvc = new ExportService(db, stats, settings);
   const backup = new BackupService(db, config.backupDir, config.mediaDir);
+  // Snapshots written before 1.2.1 included the PIN hash and sessions; they are cleaned once, on the first start after the update.
+  const scrubbed = backup.scrubExisting();
+  if (scrubbed > 0) writeAudit(db, { action: "backup.scrub", entity: "system", after: { files: scrubbed }, reason: "이전 백업 파일에서 PIN 해시와 로그인 세션 제거" });
   const display = new DisplayService(settings, (state) => hub.toDisplays({ type: "display.state", state }));
 
   const app: FastifyInstance = Fastify({
     logger: opts.logger ? { level: "info" } : false,
     bodyLimit: 2 * 1024 * 1024,
     trustProxy: false,
+    // Fastify turns Node's request timeout off by default; without it a client can hold a connection open with a body that never ends.
+    requestTimeout: 300_000,
   });
 
   // Checked on every request, so the interface list is cached briefly.
@@ -164,6 +170,8 @@ export async function createApp(config: AppConfig, opts: { logger?: boolean; run
   app.decorateRequest("clientInfo", null as unknown as ClientInfo);
 
   app.addHook("onRequest", async (req, reply) => {
+    // The Host header is echoed into the CSP, the HTTPS redirect and pairing links, so a malformed one is refused outright.
+    if (req.headers.host !== undefined && !safeHost(req.headers.host)) throw new HttpError(400, "BAD_HOST", "요청 주소가 올바르지 않습니다.");
     const peer = req.socket.remoteAddress;
     const thisMachine = isLocalMachine(peer);
     // A tunnel that adds no forwarding headers still passes the public host name through.
@@ -199,7 +207,7 @@ export async function createApp(config: AppConfig, opts: { logger?: boolean; run
     reply.header("X-Frame-Options", "SAMEORIGIN");
     // clientInfo is unset when Fastify rejects a request before the onRequest hook runs.
     if (req.clientInfo?.https) reply.header("Strict-Transport-Security", "max-age=15552000");
-    const host = req.headers.host ?? "localhost";
+    const host = safeHost(req.headers.host) ?? "localhost";
     // Both schemes are listed so the live connection does not depend on the relay reporting the visitor's protocol.
     reply.header(
       "Content-Security-Policy",
